@@ -78,23 +78,23 @@ STYLES = {
 
     # Official STD Lifecycle Connection Styles (with mandatory arc jumps)
     # 1. New Connection (#03CCFF)
-    "conn_new_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;",
-    "conn_new_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;",
+    "conn_new_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;",
+    "conn_new_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;",
 
     # 2. Enhanced Connection (#92D14F)
-    "conn_enhanced_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;",
-    "conn_enhanced_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;",
+    "conn_enhanced_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;",
+    "conn_enhanced_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;",
 
     # 3. Existing / Reused Connection (#BFBFBF)
-    "conn_existing_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;",
-    "conn_existing_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;",
+    "conn_existing_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;",
+    "conn_existing_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;",
 
     # 4. External Connection (#EF7D30)
-    "conn_external_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;",
-    "conn_external_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;",
+    "conn_external_sync": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;",
+    "conn_external_async": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;",
 
     # 5. Kafka Event Bus Connection (#FF6A00)
-    "conn_kafka": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;",
+    "conn_kafka": "edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;",
 
     "edge_label": "edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=9;fontStyle=1;"
 }
@@ -272,6 +272,12 @@ class HLADiagramBuilder:
             style_key = f"conn_{ct}" if f"conn_{ct}" in STYLES else "conn_new_sync"
 
         style = STYLES.get(style_key, STYLES["conn_new_sync"])
+        # Arrowheads must touch: jettySize=0 removes the auto stub. With
+        # FLOATING ports (no fixed entryX/entryY) perimeterSpacing is honored:
+        # -4 lands the classic tip (inset 1.12*strokeWidth) on the border.
+        # Fixed-port edges instead need entryPerimeter=0 + ~4px entryDx/Dy
+        # nudge toward the shape (perimeterSpacing is ignored there).
+        style += "sourcePerimeterSpacing=-4;targetPerimeterSpacing=-4;"
         cell = f'<mxCell id="{edge_id}" edge="1" parent="1" source="{source_id}" target="{target_id}" style="{style}" value="{esc(label)}">\n'
         cell += '  <mxGeometry relative="1" as="geometry">\n'
         if waypoints:
@@ -360,8 +366,12 @@ if __name__ == "__main__":
     builder.add_connection("e3", "node_bff", "node_orch", "3 - Start Onboard Saga", "new_sync")
     builder.add_connection("e4", "node_orch", "node_core", "4 - Init Customer Record", "new_sync")
     builder.add_connection("e5", "node_core", "node_db", "5 - Persist State", "new_sync")
-    builder.add_connection("e6", "node_core", "node_redis", "6 - Set Idempotency Lock", "new_sync")
-    builder.add_connection("e7", "node_orch", "node_adapt", "7 - Verify Citizen LaserID", "enhanced_sync")
+    # e6/e7 fan over the row top in SEPARATE channels (>=14px apart) so they
+    # never stack into one merged wire or cut through the DB/Redis bodies.
+    builder.add_connection("e6", "node_core", "node_redis", "6 - Set Idempotency Lock", "new_sync",
+                           waypoints=[(1172, 352), (1422, 352)])
+    builder.add_connection("e7", "node_orch", "node_adapt", "7 - Verify Citizen LaserID", "enhanced_sync",
+                           waypoints=[(902, 330), (1672, 330)])
     builder.add_connection("e8", "node_adapt", "node_dopa", "8 - Query DOPA Rails (mTLS)", "external_sync")
 
     repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))

@@ -67,7 +67,7 @@ To prevent text obscuration, title collisions, and crowded components across any
 * **Horizontal Clearance before Adjacent Tiers ($\Delta x \ge 20\text{--}25\text{px}$):** An outer container's right boundary (`x + width`) must strictly terminate before adjacent independent swimlanes. For example, if the container ends at `x = 1790`, the next lane (e.g. `lane_ext`) must start at `x = 1820` (providing a clean 30px whitespace gap).
 * **Component-to-Component Clearance ($\Delta x \ge 40\text{px}, \Delta y \ge 50\text{px}$):** Microservices, database cylinders, and note callouts must never overlap each other. Maintain at least 40px horizontal spacing and 50px vertical spacing between adjacent nodes.
 * **Edge Label Clearance:** Flow sequence labels on edges must have sufficient offset (`dy = -12` or `dy = 12`) and must not collide with pod borders or database cylinders.
-* **Render-Accurate Collision Gate (MANDATORY):** Static geometry rules cannot see the final orthogonal router output (jetty offsets, arc jumps, label anchoring, export cropping). After `qa_verify_hla.py` passes, run `scripts/audit_overlap_render.py` to audit the **rendered SVG** of every page for six collision classes: edge-label over node, label over label, edge-label over node name-text, wire through unrelated node, **wire striking through another edge's label**, and **`NODE-NODE` component-over-component**. Exit code 0 (zero collisions) is required before sign-off. See §2.3.
+* **Render-Accurate Collision Gate (MANDATORY):** Static geometry rules cannot see the final orthogonal router output (jetty offsets, arc jumps, label anchoring, export cropping). After `qa_verify_hla.py` passes, run `scripts/audit_overlap_render.py` to audit the **rendered SVG** of every page for eight collision classes: edge-label over node, label over label, edge-label over node name-text, wire through unrelated node, **wire striking through another edge's label**, **`NODE-NODE` component-over-component**, **`ARROW-TIP gap` (arrowhead not touching its target)**, and **`STACKED wires` (parallel hops merged into one visible line)**. Exit code 0 (zero collisions) is required before sign-off. See §2.3.
 
 
 ### 2.2. Horizontal Swimlane Centering Rule (Single vs Multi-Microservice)
@@ -122,6 +122,8 @@ python3 scripts/audit_overlap_render.py diagram.drawio --pages 1,3,5
 | `EDGE-PATH through NODE` | Wire cuts through an unrelated box | Add orthogonal waypoints routing through a corridor between lanes/rows |
 | `WIRE through LABEL` | Wire strikes through another edge's label text | Move the label off the wire corridor (labels beside vertical wires, above/below horizontal wires) |
 | `NODE-NODE` | Two components' bodies overlap each other (pod/pod, pod/note, DB/note, ext/icon) | Space them apart (≥40px horizontal, ≥50px vertical); the model body is used, so pod/icon overlaps are real even when their name bands look clear |
+| `ARROW-TIP gap` | Arrowhead tip does not touch the target body — the "components not connected" complaint | Set `jettySize=0` (auto adds a 6px stub); drawio insets classic tips by `1.12×strokeWidth` from a **fixed** port and ignores `perimeterSpacing` there, so add `entryPerimeter=0` and nudge the entry port ~4px toward the shape (`entryDx/Dy` sign per port side). Measure the **filled arrowhead tip**, never the stroke end — the stroke deliberately stops short and the head fills the span |
+| `STACKED wires` | Two parallel hops run collinear (≤10px apart, >8px shared) and render as ONE merged wire | Route parallel hops through distinct channels ≥14px apart, or fan over a row top in separate Y bands. Endpoint-sharing chains (A→B, B→C) are exempt — they legitimately share B's port |
 
 **Layout rules that prevent collisions by construction:**
 
@@ -131,6 +133,9 @@ python3 scripts/audit_overlap_render.py diagram.drawio --pages 1,3,5
 4. **Short gaps (client→gateway):** when the gap is narrower than the label, lift the label fully above both boxes (`y=-32` or more) instead of centering it in the gap.
 5. **Fan-out edges (adapter→external):** route over the row top with explicit waypoints; stagger each label into its own Y band.
 6. **mxGraph edge-label geometry gotcha:** on a *vertical* edge, the `y` offset moves the label **perpendicular (horizontally)** and the `x` fraction moves it **along the wire (vertically)** — the opposite of horizontal edges. Sign of the perpendicular offset depends on edge direction; verify with a render export after changing it.
+7. **Arrowheads must touch:** use `jettySize=0` on every edge (auto inserts a 6px stub that reads as a gap). With fixed `entryX/entryY` ports, drawio ignores `perimeterSpacing` and insets the classic tip by `1.12×strokeWidth`; add `entryPerimeter=0` and nudge the entry port ~4px toward the shape (`entryDx=4` for a left port, `-4` right, `entryDy=4` top, `-4` bottom). Verify against the rendered arrowhead tip, not the stroke end.
+8. **Parallel channels:** when several edges share a horizontal/vertical corridor, give each its own channel ≥14px apart. Two wires ≤10px apart with >8px collinear overlap render as one merged line (`STACKED wires`). Score channel choices by crossings first, then collinear-overlap length — never pile parallel hops onto the same y/x because it is crossing-free.
+9. **Wrap-aware footprints:** an icon's bottom name-label wraps at its box width; a 45px icon with a 30-char name renders 3+ text rows (~40px), not one. Reserve channel space below `icon_y + icon_h + ceil(name_len×5.6/max(icon_w,60))×13.5`, or wires will cut through the name strip.
 
 **Auditor semantics (false-positive exclusions):** swimlanes, group containers, sequence lifelines (boxes ≥250px tall), strokeless/fill-none backgrounds, `edgeLabel` vertices (a label's own wire and its parent edge's wire never count as strikes), dashed arrowless separators, legend sample arrows, text-only annotations, and node text centered inside its own box. Compressed pages are skipped with a warning — decompress them in draw.io first.
 
@@ -144,7 +149,7 @@ python3 scripts/audit_overlap_render.py diagram.drawio --pages 1,3,5
 
 ### 3. Zero Orphan Nodes & Strict Topological Edge Anchoring
 
-* Every microservice placed on an HLA diagram **MUST have complete incoming and outgoing connectivity**.
+* Every **component** placed on an HLA diagram — microservice pods **and DB cylinders, technology icons (Kafka/Redis/Kong), client screens, external boxes** — MUST participate in at least one edge. A database with no arrow renders as a floating box and reads as "not connected" even when every other arrow tip touches its shape. Notes/callouts are exempt (annotations ride beside their subject). `qa_verify_hla.py` Rule 3 checks all of them, not just pods.
 * **Strict Source/Target Binding:** Hand-drawn human diagrams often suffer from floating lines (`source=None` or `target=None`). In this skill, every `<mxCell edge="1">` MUST explicitly specify `source="<source_id>"` and `target="<target_id>"`.
 * **Async Callback Flow Requirement:** When an asynchronous callback receiver microservice (`orch-*-callback`) is present:
   1. External Platform sends async webhook $\rightarrow$ Top Corridor (Y < 120px) $\rightarrow$ Inbound Webhook endpoint in Swimlane 1.
@@ -247,30 +252,30 @@ Connections must declare exact stroke colors corresponding to the lifecycle stat
 ```xml
 <!-- 1. New Connection (#03CCFF) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
 
 <!-- 2. Enhanced Connection (#92D14F) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
 
 <!-- 3. Existing / Reused Connection (#BFBFBF) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
 
 <!-- 4. External Connection (#EF7D30) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
 
 <!-- 5. Kafka Event Bus Connection (#FF6A00) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;"
 ```
 
 
@@ -307,7 +312,7 @@ python3 scripts/qa_verify_hla.py <path_to_diagram.drawio> --strict
 ```
 
 ### 3. Render-Accurate Overlap Auditor: `scripts/audit_overlap_render.py`
-Exports every page to SVG via the draw.io Desktop CLI and audits the **rendered** geometry for six collision classes (edge-label over node, label over label, edge-label over node name-text, wire through unrelated node, wire through another edge's label, and component-over-component `NODE-NODE`). Complements the static linter: run it after `qa_verify_hla.py` passes, before sign-off. Full semantics and layout rules in §2.3.
+Exports every page to SVG via the draw.io Desktop CLI and audits the **rendered** geometry for eight collision classes (edge-label over node, label over label, edge-label over node name-text, wire through unrelated node, wire through another edge's label, component-over-component `NODE-NODE`, `ARROW-TIP gap`, and `STACKED wires`). Complements the static linter: run it after `qa_verify_hla.py` passes, before sign-off. Full semantics and layout rules in §2.3.
 
 ```bash
 python3 scripts/audit_overlap_render.py <path_to_diagram.drawio>
@@ -335,11 +340,13 @@ Before delivering any `.drawio` diagram to project stakeholders, verify:
   - External = `#EF7D30` (strokeWidth=2)
   - Kafka = `#FF6A00` (strokeWidth=2, dashed=1, flowAnimation=1)
 - [ ] **Topological Anchoring:** Every edge declares `source="id"` and `target="id"`. No unanchored floating arrows.
-- [ ] **Zero Orphans:** Every microservice has at least one inbound trigger and one outbound action/downstream call.
+- [ ] **Zero Orphans:** Every component (pods, DBs, icons, screens, external boxes; notes exempt) participates in at least one edge; callback receivers have both an inbound trigger and an outbound call.
 - [ ] **Callback Completeness:** `orch-*-callback` receives external webhook via Top Corridor (Y < 120px) and calls `core-*`.
 - [ ] **Step Sequence Labels:** Edges contain step numbers and HTTP verbs/paths: `1 - POST /v1/... (NEW)`.
 - [ ] **HTML Safety:** All multiline image icons and cylinders have `html=1;whiteSpace=wrap;` in their style.
 - [ ] **Arc Jumps:** All crossing lines declare `jumpStyle=arc;jumpSize=6;`.
+- [ ] **Arrowheads Touch:** Every edge uses `jettySize=0`; fixed-port edges carry `entryPerimeter=0` + ~4px entry nudge; rendered tips touch target bodies (`ARROW-TIP gap` = 0).
+- [ ] **No Stacked Wires:** Parallel hops run in distinct channels ≥14px apart (`STACKED wires` = 0).
 - [ ] **Kafka Topics:** Topic names match standard convention with animated dashed lines.
 - [ ] **Automated QA Passed:** Ran `python3 scripts/qa_verify_hla.py <file>.drawio --strict` and received `STATUS: PASSED (0 errors)`.
 - [ ] **Render Overlap Gate Passed:** Ran `python3 scripts/audit_overlap_render.py <file>.drawio` and received `COLLISIONS: 0` (exit 0) on every editable page.

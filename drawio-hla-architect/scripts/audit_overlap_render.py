@@ -4,13 +4,16 @@
 Static XML checks (qa_verify_hla.py) cannot see the FINAL orthogonal router output:
 jetty offsets, arc jumps, label anchoring and export cropping all shift geometry.
 This tool exports every page to SVG via the draw.io Desktop CLI, then audits the
-RENDERED geometry for five collision classes:
+RENDERED geometry for eight collision classes:
 
   1. EDGE-LABEL over NODE        — an edge's label box sits on another component
   2. LABEL-LABEL                 — two edge labels overlap each other
   3. EDGE-LABEL over NODE-LABEL  — an edge label covers a component's name text
   4. EDGE-PATH through NODE      — a connector wire cuts through an unrelated box
   5. WIRE through LABEL          — a connector wire strikes through another edge's label text
+  6. NODE-NODE                   — two component bodies overlap each other
+  7. ARROW-TIP gap               — arrowhead tip does not touch the target body
+  8. STACKED wires               — two parallel hops run collinear, reading as one wire
 
 Semantics handled (learned from real banking HLA/HLD audits):
   * model geometry is authoritative for path-rendered pods (k8s icons render as <path>)
@@ -31,6 +34,13 @@ Semantics handled (learned from real banking HLA/HLD audits):
    the label (opaque labelBackgroundColor plate) is drawn AFTER the wire in
    document order and therefore covers it; a wire drawn after the label
    strikes visibly, and transparent labels always count
+ * ARROW-TIP measures the FILLED arrowhead polygon's first M point (the tip),
+   never the stroke end: drawio stops the stroke ~1.12*strokeWidth short and
+   the head fills that span, so stroke-end measurement reports false gaps.
+   jettySize=0 + entryPerimeter=0 + ~4px entry-port nudge closes real gaps.
+ * STACKED exempted for endpoint-sharing chains (A->B, B->C share B's port);
+   only disjoint-endpoint parallel hops running collinear >8px within a 10px
+   band count, because those render as a single merged wire
 
 Requirements: draw.io Desktop CLI (`drawio` on PATH, or --drawio-bin /path/to/drawio).
 Pure stdlib otherwise. Exit code 0 = clean, 1 = collisions found, 2 = export failure.
@@ -55,6 +65,9 @@ LABEL_TOL = 6          # px tolerance for estimate-based label checks
 WIRE_NODE_PAD = -2.0   # shrink node box: grazing a border is not a crossing
 WIRE_LABEL_PAD = -1.0  # shrink label box: a wire on the border is not a strike
 NODE_NODE_PAD = 2.0    # two components must overlap by >2px on BOTH axes to count
+TIP_GAP_MAX = 1.5      # arrowhead tip must touch the target body (sub-pixel slack)
+STACK_BAND = 10.0      # parallel wires within this perpendicular distance are stacked
+STACK_MIN = 8.0        # collinear overlap longer than this reads as one merged wire
 
 
 def parse_transform(t):
@@ -166,10 +179,11 @@ def rect_from_fo(fo, ox, oy):
 
 
 def path_segments(d):
-    """Parse absolute M/L/H/V/Z commands into line segments (arc-jump C curves skipped: <=6px)."""
+    """Parse absolute M/L/H/V/Q/Z into segments. Q (rounded corner) is
+    approximated by its endpoint chord (<=10px); arc-jump C curves skipped."""
     segs = []
     cur = None; start = None
-    for m in re.finditer(r'([MLHVZ])\s*((?:-?[\d.]+[\s,]*)*)', d):
+    for m in re.finditer(r'([MLHVQZ])\s*((?:-?[\d.]+[\s,]*)*)', d):
         c = m.group(1)
         ns = [float(x) for x in re.findall(r'-?[\d.]+', m.group(2))]
         if c == 'Z':
@@ -184,6 +198,9 @@ def path_segments(d):
                 if c == 'M':
                     start = p
                 cur = p
+        elif c == 'Q' and cur is not None and len(ns) >= 4:
+            p = (ns[2], ns[3])
+            segs.append((cur, p)); cur = p
         elif c == 'H':
             for x in ns:
                 p = (x, cur[1]); segs.append((cur, p)); cur = p
@@ -231,6 +248,7 @@ def audit_page(svgpath, name, issues, model, model_rects, offset, rendered_rects
 
     labels = []       # (rect, text, cell_id)
     edge_paths = {}   # cell_id -> [segments]
+    arrow_tips = {}   # cell_id -> (x, y) of filled arrowhead polygon tip
     for cid, g, ox, oy in cells:
         if cid in ('0', '1'):
             continue
@@ -253,6 +271,14 @@ def audit_page(svgpath, name, issues, model, model_rects, offset, rendered_rects
                 segs = path_segments(sub.get('d', ''))
                 segs = [((a[0] + ox, a[1] + oy), (b[0] + ox, b[1] + oy)) for a, b in segs]
                 edge_paths.setdefault(cid, []).extend(segs)
+            elif tag == 'path' and sub.get('fill', 'none') not in ('none', ''):
+                # filled arrowhead polygon: its FIRST M point is the tip.
+                # The stroke polyline deliberately stops ~1.12*strokeWidth
+                # short of the port; the arrowhead fills that span. Measuring
+                # the stroke end instead of the tip reports false gaps.
+                m = re.match(r'\s*M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)', sub.get('d', ''))
+                if m and cid not in arrow_tips:
+                    arrow_tips[cid] = (float(m.group(1)) + ox, float(m.group(2)) + oy)
             elif tag == 'switch':
                 r = rect_from_switch(sub, ox, oy)
                 if r:
@@ -447,6 +473,57 @@ def audit_page(svgpath, name, issues, model, model_rects, offset, rendered_rects
             oy = min(ra[1] + ra[3], rb[1] + rb[3]) - max(ra[1], rb[1])
             if ox > NODE_NODE_PAD and oy > NODE_NODE_PAD:
                 issues.append(f"[{name}] NODE-NODE: {a} overlaps {b} by {ox:.0f}x{oy:.0f}px")
+    # 7. ARROW-TIP gap: the filled arrowhead tip must touch the target body.
+    # jettySize=auto adds a 6px stub before the head, and drawio insets classic
+    # tips by 1.12*strokeWidth from a FIXED port (perimeterSpacing is ignored
+    # there) -- both read as "components not connected". Fix: jettySize=0 plus
+    # entryPerimeter=0 with the entry port nudged ~4px toward the shape
+    # (entryDx/Dy sign per port side). Measure the TIP, not the stroke end.
+    def _gap(pt, r):
+        dx = max(r[0] - pt[0], 0.0, pt[0] - (r[0] + r[2]))
+        dy = max(r[1] - pt[1], 0.0, pt[1] - (r[1] + r[3]))
+        return math.hypot(dx, dy)
+    for cid, tip in arrow_tips.items():
+        if cid not in edges:
+            continue
+        tgt = model.get('_tgt_' + cid)
+        nr = node_rects.get(tgt)
+        if not tgt or nr is None or tgt in big:
+            continue
+        d = _gap(tip, nr)
+        if d > TIP_GAP_MAX:
+            issues.append(f"[{name}] ARROW-TIP gap: edge {cid} tip {d:.1f}px short of target {tgt}")
+    # 8. STACKED wires: two edges running collinear (same axis, <=STACK_BAND
+    # apart) with >STACK_MIN shared length render as ONE merged wire -- the
+    # reader cannot see two flows exist. Route parallel hops through distinct
+    # channels (>=14px apart) or fan them over a row top with separate bands.
+    def _axis_segs(segs):
+        out = []
+        for a, b in segs:
+            if abs(a[1] - b[1]) < 1 and abs(a[0] - b[0]) > STACK_MIN:
+                out.append(('h', a[1], min(a[0], b[0]), max(a[0], b[0])))
+            elif abs(a[0] - b[0]) < 1 and abs(a[1] - b[1]) > STACK_MIN:
+                out.append(('v', a[0], min(a[1], b[1]), max(a[1], b[1])))
+        return out
+    axsegs = {cid: _axis_segs(segs) for cid, segs in edge_paths.items() if cid in edges}
+    eids = sorted(axsegs)
+    for i in range(len(eids)):
+        for j in range(i + 1, len(eids)):
+            ca, cb = eids[i], eids[j]
+            # A flow-through chain (A->B and B->C) legitimately shares B's port
+            # and a short collinear stub; only TRUE parallel hops (disjoint
+            # endpoint sets) stacking read as one merged wire.
+            if set(model.get('_endpoints_' + ca, set())) & set(model.get('_endpoints_' + cb, set())):
+                continue
+            worst = 0.0
+            for oa, pa, lo_a, hi_a in axsegs[ca]:
+                for ob, pb, lo_b, hi_b in axsegs[cb]:
+                    if oa != ob or abs(pa - pb) > STACK_BAND:
+                        continue
+                    ov = min(hi_a, hi_b) - max(lo_a, lo_b)
+                    worst = max(worst, ov)
+            if worst > STACK_MIN:
+                issues.append(f"[{name}] STACKED wires: {ca} and {cb} run collinear for {worst:.0f}px")
 
 
 
@@ -520,7 +597,7 @@ def crop_offset(svg_text, model_rects):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Render-accurate draw.io overlap audit (5 collision classes).')
+    ap = argparse.ArgumentParser(description='Render-accurate draw.io overlap audit (8 collision classes).')
     ap.add_argument('drawio_file')
     ap.add_argument('--drawio-bin', default=os.environ.get('DRAWIO_BIN', 'drawio'))
     ap.add_argument('--pages', default='', help='1-based page numbers, comma-separated (default: all uncompressed)')

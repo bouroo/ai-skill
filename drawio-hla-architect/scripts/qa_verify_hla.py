@@ -338,19 +338,28 @@ def run_qa_audit(file_path, strict=False):
         sources = {e.get("source") for e in edges if e.get("source")}
         targets = {e.get("target") for e in edges if e.get("target")}
 
+        # Zero-orphan applies to EVERY component, not just pods: a MongoDB
+        # cylinder / Kafka icon / client screen with no edge at all renders as
+        # a floating box and reads as "not connected" to stakeholders even
+        # when every arrow tip touches its shape. Real HLA audits found
+        # isolated DB cylinders on pages whose pods were all connected.
+        # Notes/callouts are annotations, not flow components: they ride beside
+        # their subject and legitimately have no edges.
         orphans = []
-        for pid, pcell in pods.items():
+        for pid, pcell in all_nodes.items():
+            if pid in notes:
+                continue
             pval = clean_text(pcell.get("value", ""))
             if pid not in sources and pid not in targets:
                 orphans.append((pid, pval))
 
         if orphans:
-            print(f"  ❌ [Rule 3 - Zero Orphans]: Found {len(orphans)} disconnected microservice(s):")
+            print(f"  ❌ [Rule 3 - Zero Orphans]: Found {len(orphans)} disconnected component(s):")
             for oid, oval in orphans[:5]:
                 print(f"     - [{oid}] '{oval}' has zero incoming/outgoing connections!")
             scores["errors"] += len(orphans)
         else:
-            print(f"  ✅ [Rule 3 - Zero Orphans]: All {len(pods)} microservices are topologically connected.")
+            print(f"  ✅ [Rule 3 - Zero Orphans]: All {len(all_nodes)} components (pods, DBs, icons, screens, notes) are topologically connected or exempt.")
             scores["passed"] += 1
 
         # Unanchored Floating Edges Check

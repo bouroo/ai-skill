@@ -96,6 +96,14 @@ Through deep analysis of real human diagrams (`Onboard_HLD.drawio.xml`, `SQ1-Mar
    * *Problem:* Placing `orch-*-callback` in Swimlane 4 without drawing the inbound line from the external platform or outbound call to core.
    * *QA Detection:* Find any node with `callback` in its label with in-degree == 0 or out-degree == 0.
    * *Remediation:* Connect External $\rightarrow$ Top Corridor $\rightarrow$ Swimlane 1 Webhook $\rightarrow$ Gateway $\rightarrow$ `orch-*-callback` $\rightarrow$ `core-*`.
+3.1. **Orphan Data Stores / Icons / Screens:**
+   * *Problem:* A DB cylinder, Kafka/Redis/Kong icon or client screen placed on the canvas with zero edges — stakeholders read it as "components not connected" even when all arrow tips touch their shapes.
+   * *QA Detection:* `qa_verify_hla.py` Rule 3 now checks every component (notes exempt), not just pods.
+   * *Remediation:* Draw the missing read/write or routing edge (e.g. `core-mgt-register -> MongoDB savestate`), or remove the unused component.
+3.2. **Arrowhead Gaps & Stacked Parallel Wires:**
+   * *Problem:* `jettySize=auto` leaves a 6px stub before the head; fixed-port classic tips inset by `1.12×strokeWidth`; parallel hops piled on one channel render as a single merged wire.
+   * *QA Detection:* `audit_overlap_render.py` classes `ARROW-TIP gap` (filled arrowhead tip vs target body, ≤1.5px) and `STACKED wires` (disjoint-endpoint edges collinear >8px within a 10px band).
+   * *Remediation:* `jettySize=0` + `entryPerimeter=0` + ~4px entry-port nudge toward the shape; route parallel hops through channels ≥14px apart.
 4. **Diagonal Line Crossings:**
    * *Problem:* Drawing return flows straight across middle tiers, creating an illegible spiderweb.
    * *QA Detection:* Edges travelling right-to-left without waypoints in Y < 120px or Y > 800px.

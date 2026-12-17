@@ -108,7 +108,7 @@ Real-world human architects annotate connections with detailed sequence numbers 
 ---
 
 ### 2.5. Zero-Orphan Nodes & Complete Callback Flows
-1. **Zero Orphans:** Every microservice must have at least one incoming trigger and one outgoing action/downstream call.
+1. **Zero Orphans:** Every component — pods, DB cylinders, technology icons (Kafka/Redis/Kong), client screens, external boxes — must participate in at least one edge (notes/callouts exempt). A MongoDB cylinder with no arrow reads as "not connected" even when every other arrow touches its shape. Callback receivers additionally need both an incoming trigger and an outgoing call.
 2. **Async Webhook Callback Receivers (`orch-*-callback`):**
    * Partner Platform $\rightarrow$ Top Bypass Corridor (Y < 120px) $\rightarrow$ Inbound Webhook endpoint in Swimlane 1.
    * Inbound Webhook $\rightarrow$ routes through Gateway to `orch-*-callback` in Swimlane 4.
