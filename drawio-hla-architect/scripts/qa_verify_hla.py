@@ -132,7 +132,7 @@ def run_qa_audit(file_path, strict=False):
                 h = float(geo.get("height", 0) or 0) if geo is not None else 0
 
                 if "swimlane" in style or (h >= 400 and w >= 100 and "pod" not in style and "cylinder" not in style):
-                    if cid.startswith("box_") or "container" in cid.lower() or w >= 800:
+                    if (cid or "").startswith("box_") or "container" in (cid or "").lower() or w >= 800:
                         containers.append(c)
                     else:
                         swimlanes.append(c)
@@ -142,7 +142,7 @@ def run_qa_audit(file_path, strict=False):
                     databases[cid] = c
                 elif "shape=image" in style or "imageAspect" in style:
                     image_icons[cid] = c
-                elif "note" in cid.lower() or "cache_schema" in style or "#fad7ac" in style:
+                elif "note" in (cid or "").lower() or "cache_schema" in style or "#fad7ac" in style:
                     notes[cid] = c
 
         print(f"  📊 Inventory: {len(swimlanes)} swimlanes ({len(containers)} bounding container), {len(pods)} microservices, {len(databases)} DB cylinders, {len(edges)} connections")
@@ -177,7 +177,7 @@ def run_qa_audit(file_path, strict=False):
             if c.find("mxGeometry") is None:
                 continue
             if "swimlane" in style or "edgeLabel" in style or style.startswith("text;") \
-                    or cid.startswith(("lane_", "box_")) or "container" in cid.lower():
+                    or (cid or "").startswith(("lane_", "box_")) or "container" in (cid or "").lower():
                 continue
             all_nodes[cid] = c
         geometry_errors = []
@@ -344,9 +344,12 @@ def run_qa_audit(file_path, strict=False):
         # when every arrow tip touches its shape. Real HLA audits found
         # isolated DB cylinders on pages whose pods were all connected.
         # Notes/callouts are annotations, not flow components: they ride beside
-        # their subject and legitimately have no edges.
+        # their subject and legitimately have no edges. Legacy tabs (no swimlanes)
+        # carry free-standing text and decoration, so the all-component rule only
+        # applies to real 7-swimlane flow tabs; there pods stay the subject.
         orphans = []
-        for pid, pcell in all_nodes.items():
+        scope = all_nodes if swimlanes else pods
+        for pid, pcell in scope.items():
             if pid in notes:
                 continue
             pval = clean_text(pcell.get("value", ""))
