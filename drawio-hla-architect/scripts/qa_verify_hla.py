@@ -12,7 +12,7 @@ Audits .drawio diagram files against enterprise architectural invariants:
 5. Lifecycle Color Matrix Compliance (New=#03CCFF, Enhanced=#92D14F, Existing=#BFBFBF, External=#EF7D30)
 5.1 Official STD Connection Line Colors (#03CCFF, #92D14F, #BFBFBF, #EF7D30, #FF6A00)
 6. Multiline Label HTML Safety (html=1;whiteSpace=wrap;) on Image Icons
-7. Edge Routing Quality (Orthogonal routing, Arc Jumps jumpStyle=arc;jumpSize=6;)
+7. Edge Routing Quality (Orthogonal routing, Arc Jumps jumpStyle=arc;jumpSize=7;)
 8. Edge Labeling Standards (Step sequence numbers, HTTP verbs, paths, lifecycle tags)
 9. Kafka Event Bus & Topic Standards (<system>.<domain>.<event>.<ENV>, dashed=1;flowAnimation=1;)
 """
@@ -465,10 +465,10 @@ def run_qa_audit(file_path, strict=False):
         # Rule 7: Wire-Crossing Arc Jump Quality
         arc_jumps = sum(1 for e in edges if "jumpStyle=arc" in e.get("style", ""))
         if len(edges) > 5 and arc_jumps == 0:
-            print(f"  ⚠️  [Rule 7 - Wire Crossings]: None of the {len(edges)} connections declare 'jumpStyle=arc;jumpSize=6;'.")
+            print(f"  ⚠️  [Rule 7 - Wire Crossings]: None of the {len(edges)} connections declare 'jumpStyle=arc;jumpSize=7;'.")
             scores["warnings"] += 1
         elif arc_jumps > 0:
-            print(f"  ✅ [Rule 7 - Wire Crossings]: Configured 'jumpStyle=arc;jumpSize=6;' on {arc_jumps}/{len(edges)} connections.")
+            print(f"  ✅ [Rule 7 - Wire Crossings]: Configured 'jumpStyle=arc;jumpSize=7;' on {arc_jumps}/{len(edges)} connections.")
             scores["passed"] += 1
 
         # Rule 8: Edge Labeling & Step Sequence Format
