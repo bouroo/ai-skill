@@ -45,8 +45,8 @@ Every diagram submitted for QA review is audited against the following 9 archite
 │ 6  │ HTML `<br>` Rendering Safety          │ CRITICAL   │ All multiline `shape=image;` icons must include        │
 │    │                                       │            │ `html=1;whiteSpace=wrap;` to prevent raw <br> leaking. │
 ├────┼───────────────────────────────────────┼────────────┼────────────────────────────────────────────────────────┤
-│ 7  │ Wire-Crossing Arc Jumps               │ MINOR      │ Crossing edges must declare `jumpStyle=arc;jumpSize=6;`│
-│    │                                       │            │ with orthogonal routing.                               │
+│ 7  │ Wire-Crossing Arc Jumps               │ MINOR      │ Crossing edges must declare `jumpStyle=arc;jumpSize=7;`│
+│    │                                       │            │ with `rounded=1;labelBackgroundColor=#FFFFFF;` base.   │
 ├────┼───────────────────────────────────────┼────────────┼────────────────────────────────────────────────────────┤
 │ 8  │ Flow Labeling & Sequence Numbers      │ MAJOR      │ Connections annotated with step sequence numbers and   │
 │    │                                       │            │ HTTP verbs/paths: `<step> - <METHOD> <path>`.          │
@@ -75,7 +75,9 @@ Then run the render-accurate overlap audit (requires draw.io Desktop CLI). Stati
 ```bash
 python3 drawio-hla-architect/scripts/audit_overlap_render.py <path_to_file.drawio>
 ```
-Required result: `COLLISIONS: 0` (exit 0). Any reported `EDGE-LABEL over NODE`, `LABEL-LABEL`, `EDGE-LABEL over NODE-LABEL`, `EDGE-PATH through NODE`, or `WIRE through LABEL` is a sign-off blocker — report it with the page name, edge id, and the exact remediation (label offset / waypoint corridor) per SKILL.md §2.3.
+Required result: `COLLISIONS: 0` (exit 0). Any reported `EDGE-LABEL over NODE`, `LABEL-LABEL`, `EDGE-LABEL over NODE-LABEL`, `EDGE-PATH through NODE`, `WIRE through LABEL`, `NODE-NODE`, `ARROW-TIP gap`, or `STACKED wires` is a sign-off blocker — report it with the page name, edge id, and the exact remediation (label offset / waypoint corridor) per SKILL.md §2.3.
+
+Also run the pure-Python XML integrity checks in SKILL.md §10 over every page before sign-off: `0` missing `value`, `0` missing `as="geometry"`, `0` offsets lacking numeric `x`, `0` `;;` in styles, `0` literal `&lt;br&gt;` without `html=1;`, `0` detached `Sync`/`Async` child labels, `0` out-of-bounds shapes, `0` component overlaps/edge-through-component hits, near-zero label overlaps within clamped offsets, and 100% palette/Sync-Async conformance.
 
 ---
 
@@ -112,6 +114,10 @@ Through deep analysis of real human diagrams (`Onboard_HLD.drawio.xml`, `SQ1-Mar
    * *Problem:* Edge labels centered on vertical wires get struck through by parallel fan wires; long horizontal labels span intermediate boxes. Invisible to XML-only checks because the router moves wires at render time.
    * *QA Detection:* `audit_overlap_render.py` → `WIRE through LABEL` / `EDGE-LABEL over NODE`.
    * *Remediation:* Place labels beside vertical wires (offset ≥ half label width + 6px), above/below horizontal wires, and stagger fan labels into distinct Y bands. On vertical edges remember: `y` offset moves the label horizontally, `x` fraction moves it along the wire.
+6. **XML Integrity, Canvas & Label Defects:**
+   * *Problem:* `<mxCell>` without `value`, `<mxGeometry>` without `as="geometry"`, `<mxPoint as="offset">` without `x`, `;;` in styles, literal `&lt;br&gt;` without `html=1;`, out-of-bounds shapes relative to `pageWidth × pageHeight`, detached `Sync`/`Async` child labels, or labels whose offsets exceed `|y|` in `[-8, 10]` / `x` in `[-0.35, 0.35]`.
+   * *QA Detection:* Pure-Python XML audit over every page (SKILL.md §10).
+   * *Remediation:* Normalize attributes (`value=""`, `as="geometry"`, numeric `x`/`y`), clean style strings, clamp/re-anchor labels on parent edges, and resize canvas/lanes consistently.
 
 ---
 
@@ -136,7 +142,8 @@ When delivering an architecture review to the user or team, structure your respo
 - **Swimlane Isolation:** [Pass/Fail notes]
 - **Lifecycle Matrix:** [Hex code audit notes]
 - **Flow Labeling:** [Percentage of sequenced API calls]
-- **Planar Layout & Arc Jumps:** [Routing quality notes]
+- **Planar Layout & Arc Jumps:** [Routing quality notes — `jumpStyle=arc;jumpSize=7;`, `rounded=1;`, parallel tracks >=14px apart]
+- **XML Integrity:** [0 missing `value` / `as="geometry"` / offset `x`, 0 `;;`, 0 literal `&lt;br&gt;`, 0 detached `Sync`/`Async` child labels, 0 out-of-bounds shapes, label offsets clamped]
 
 ## 4. Exact Remediation Instructions
 [Provide specific XML code snippet or Python builder modifications to fix defects]

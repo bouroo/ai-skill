@@ -147,6 +147,35 @@ python3 scripts/audit_overlap_render.py diagram.drawio --pages 1,3,5
 * **`NODE-NODE` uses the model body, not the rendered name band.** A pod/icon's SVG `<rect>` is its name-label strip, so two bodies can overlap while their strips look clear, or a wide note can cover a small icon entirely. The class tests the authoritative model rect for every non-container vertex (pods, icons, DBs, notes, screens, ext boxes), ignoring lanes/containers/text-only cells, and only fires when the boxes overlap by **more than 2px on both axes** (`NODE_NODE_PAD`) — so sharing an edge is not a defect.
 * **Escalate a reported collision to clearance, never to tolerance.** If the gate flags two adjacent labels as touching, move them apart (`ly`) — do not widen `LABEL-LABEL` tolerance, or the gate stops catching genuine overlaps.
 
+### 2.4. XML Integrity & Crash Prevention (Mandatory)
+Every generated or refactored page MUST be structurally safe before layout rules are evaluated:
+* **Always set `value` on every `<mxCell>`:** use `value=""` when empty. A missing `value` triggers `Cannot read properties of null (reading 'length')` in draw.io.
+* **Always set `as="geometry"` on every `<mxGeometry>`** — including edge geometries. Missing `as="geometry"` causes orphan labels at `(0, 0)` and breaks canvas zoom/bounds.
+* **Always set numeric `x` and `y` on every `<mxPoint as="offset">`** (`x="0"` when zero) so label offsets resolve deterministically.
+* **Clean duplicate semicolons (`;;`)** in every `style` attribute.
+* **Newline encoding:** use `<br>` inside `value` only when the style contains `html=1;`. Never leave double-escaped `&lt;br&gt;` that renders as literal text; see §7.
+
+### 2.5. Canvas, Swimlanes & Notes Layout
+* **Uniform lane bottoms:** align all swimlanes and container frames to a common bottom edge and trim excess empty vertical space inside lanes.
+* **Dedicated notes band:** move note cards (`note_*`) out of the main diagram body into a bottom band (e.g. `NOTES & DESIGN GUARDRAILS`).
+* **Z-order rule:** insert the notes footer band cell **before** all note cells in `<root>`, so the band renders behind the notes and never covers them.
+* **Canvas fit:** resize `pageWidth`, `pageHeight`, `dx`, and `dy` to enclose every shape and label with clean outer padding; no element may sit outside the page bounds.
+* **Dense callback/ingress pages:** split crowded horizontal clusters into evenly spaced vertical row ladders; adjust lane height, footer `y`, and `pageHeight` together so nothing overflows.
+* **Legend/reference tab refactors:** do not blindly shift child vertices relative to parent edges; re-anchor labels directly on their parent edges instead.
+
+### 2.6. Orthogonal Edge Routing & De-Overlapping
+* **Strip redundant manual waypoints** before re-routing so the router is not forced into detours.
+* **Distribute ports by opposite-node coordinate:** sort edges by the opposite node's position and fan `exitX`, `exitY`, `entryX`, `entryY` along the component edge instead of stacking multiple connections on one anchor.
+* **Route around component bounding boxes:** wires must not cut through unrelated components. Ignore purely decorative highlight rings around target icons when judging clearance.
+* **Parallel tracks:** allocate distinct channels with consistent spacing (e.g. `±12px` offsets) and arc line jumps (`jumpStyle=arc;jumpSize=7;`) so collinear segments stay separate and crossings remain distinguishable.
+* **Cap extreme outer detour waypoints** so edges stay close to the diagram body.
+
+### 2.7. Edge Label Placement & Collision Resolution
+* **Labels live on the parent edge:** store edge labels (`Sync`, `Async`, step numbers, endpoints) in the parent edge's `value` attribute — never as detached child vertices that drift during coordinate shifts.
+* **Clamp label anchors:** keep offsets tightly anchored to parent edges with `|y|` in `[-8, 10]` and relative `x` in `[-0.35, 0.35]`.
+* **Collision resolver:** run a greedy offset adjustment to eliminate `label-vs-component` and `label-vs-label` overlaps while keeping every label readable and close to its line.
+* **Proofread legend labels:** verify `Async` (not `Aync`), `Sync`, and all lifecycle captions.
+
 ### 3. Zero Orphan Nodes & Strict Topological Edge Anchoring
 
 * Every **component** placed on an HLA diagram — microservice pods **and DB cylinders, technology icons (Kafka/Redis/Kong), client screens, external boxes** — MUST participate in at least one edge. A database with no arrow renders as a floating box and reads as "not connected" even when every other arrow tip touches its shape. Notes/callouts are exempt (annotations ride beside their subject). `qa_verify_hla.py` Rule 3 checks all of them, not just pods.
@@ -172,7 +201,8 @@ Real-world human architects annotate connections with detailed sequence numbers 
 ### 5. Wire-Crossing Minimization & Arc Jump Bridges
 * **Horizontal Track Alignment (Equal Y-Band):** Group related microservices along the same horizontal track (Y band) so that request $\rightarrow$ response flows travel straight horizontally.
 * **Top & Bottom Bypass Corridors:** Long-range return flows that travel backward from right to left (e.g. external async webhooks returning from Column 7 to Column 1, or token handoffs to WebViews) **MUST be routed through dedicated top corridors (Y < 120px) or bottom corridors (Y > 800px)** with explicit orthogonal waypoints (`<Array as="points"><mxPoint x="..." y="..."/></Array>`). They must NEVER cut diagonally across middle tiers!
-* **Arc Jump Rendering:** Every edge MUST include `jumpStyle=arc;jumpSize=6;` so that whenever lines do cross, Draw.io automatically renders a clean arc bridge.
+* **Arc Jump Rendering:** Every edge MUST use the connection base style `strokeWidth=2;endArrow=classic;jumpStyle=arc;jumpSize=7;rounded=1;labelBackgroundColor=#FFFFFF;` so that whenever lines do cross, Draw.io automatically renders a clean arc bridge.
+* **Parallel Channel Separation:** Parallel hops sharing a corridor MUST occupy separate tracks (e.g. `±12px` offsets, >=14px apart) so they never merge into one wire.
 
 ### 6. Component Lifecycle Matrix (Standard Colors)
 All components must declare their lifecycle state using exact enterprise hex codes:
@@ -185,11 +215,17 @@ All components must declare their lifecycle state using exact enterprise hex cod
 | **External / 3rd Party** | `#EF7D30` | `#ffe6cc` | `1.5px` | `#EF7D30` | `#EF7D30` |
 | **Kafka Event Bus** | N/A | N/A | N/A | N/A | `#FF6A00` (dashed, flowAnimation=1) |
 
+### 6.1. Connection & Icon Style Standard
+* **Palette:** enforce the `Standard Colors and Icons` tab palette on every architecture component and edge: New `#03CCFF` / fill `#dae8fc`; Enhanced `#92D14F` / fill `#d5e8d4`; Existing `#BFBFBF` / fill `#f5f5f5`; 3rd Party / External `#EF7D30` / fill `#FFE6CC`.
+* **Connection base style:** `strokeWidth=2;endArrow=classic;jumpStyle=arc;jumpSize=7;rounded=1;labelBackgroundColor=#FFFFFF;`
+* **Sync vs Async:** sync calls are solid (`dashed=0`); async / event-driven calls are dashed (`dashed=1`).
+* **Database / cylinder icons:** set `verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;` so captions never overlap the cylinder graphic.
+
 ### 7. Mandatory `html=1;` and Newline `<br>` Encoding Rule
 > [!CAUTION]
 > Draw.io defaults to plain text SVG mode (`html=0`), which treats `<br>` as literal text characters (`<br>`) instead of line breaks.
 > When labels contain multiline text such as `PostgreSQL<br>{db_name}<br>[tables]`, omitting `html=1;` causes raw `<br>` tags to leak visibly onto the diagram canvas!
-> **Rule:** Every image icon and cylinder MUST append `html=1;whiteSpace=wrap;` to its style string.
+> **Rule:** Every image icon and cylinder MUST append `html=1;whiteSpace=wrap;` to its style string. Use `<br>` inside `value` only with `html=1;`, and never emit double-escaped `&lt;br&gt;` that renders as literal text.
 
 ### 8. Kafka Event Bus & Topic Standards
 * **Enterprise Topic Naming Standard:** `<system>.<domain>.<event>.<ENV>`
@@ -198,7 +234,7 @@ All components must declare their lifecycle state using exact enterprise hex cod
   * *Banking Rails:* `vb.int.notification.inbox.DEV`, `banking.transfer.completed.PROD`
   * *Supply Chain / IoT:* `iot.telemetry.gateway.heartbeat.UAT`
 * **Edge Style:** Dashed line with animated flow:
-  `edgeStyle=orthogonalEdgeStyle;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;`
+  `edgeStyle=orthogonalEdgeStyle;rounded=1;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;`
 * **DLQ Callout Notes:** Amber note boxes (`fillColor=#fad7ac;strokeColor=#b46504`) for edge cases: `TBC: DLQ on event processing failure / retry policy`.
 
 ### 9. Redis Cache Schemas & Lua Script Notes
@@ -211,6 +247,19 @@ EXPIRED: 15 min
 ```text
 EVAL Lua script: reserve, accept, cancel, timeout_reservation
 ```
+
+### 10. Automated Verification Checklist (Pure-Python XML Audit)
+Before finishing any HLA `.drawio` output, validate every page programmatically:
+1. `0` `<mxCell>` elements missing `value`.
+2. `0` `<mxGeometry>` elements missing `as="geometry"`.
+3. `0` `<mxPoint as="offset">` missing `x` or `y`.
+4. `0` `;;` sequences in `style` attributes.
+5. `0` literal/double-escaped `&lt;br&gt;` entries rendered without `html=1;`.
+6. `0` detached child vertex labels for `Sync`/`Async` connections.
+7. `0` out-of-bounds shapes relative to canvas dimensions (`pageWidth × pageHeight`).
+8. `0` component-vs-component overlaps and `0` real edge-crossing-component hits.
+9. Near-zero `label-vs-component` and `label-vs-label` overlaps, with all labels anchored within the clamped offset bounds.
+10. 100% palette and Sync/Async line-style conformance on architecture edges.
 
 ---
 
@@ -252,30 +301,30 @@ Connections must declare exact stroke colors corresponding to the lifecycle stat
 ```xml
 <!-- 1. New Connection (#03CCFF) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;dashed=1;flowAnimation=1;strokeColor=#03CCFF;strokeWidth=2;endArrow=classic;"
 
 <!-- 2. Enhanced Connection (#92D14F) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;dashed=1;flowAnimation=1;strokeColor=#92D14F;strokeWidth=2;endArrow=classic;"
 
 <!-- 3. Existing / Reused Connection (#BFBFBF) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;dashed=1;flowAnimation=1;strokeColor=#BFBFBF;strokeWidth=2;endArrow=classic;"
 
 <!-- 4. External Connection (#EF7D30) -->
 <!-- Sync -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
 <!-- Async (Animated) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;dashed=1;flowAnimation=1;strokeColor=#EF7D30;strokeWidth=2;endArrow=classic;"
 
 <!-- 5. Kafka Event Bus Connection (#FF6A00) -->
-style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=6;html=1;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;"
+style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=0;jumpStyle=arc;jumpSize=7;labelBackgroundColor=#FFFFFF;html=1;dashed=1;flowAnimation=1;strokeColor=#FF6A00;strokeWidth=2;endArrow=classic;"
 ```
 
 
@@ -286,7 +335,7 @@ The skill directory (`drawio-hla-architect/`) contains **ONLY common, generic, a
 * Specific domain generators (such as one-off campaign, lending, or e-commerce scripts) belong **outside the skill directory** (e.g. in `examples/` or repository root).
 * This keeps `drawio-hla-architect/` 100% clean, modular, and instantly transferable to any other project or repository.
 
-The two core common scripts in `./scripts/` are:
+The core common scripts in `./scripts/` are:
 
 ### 1. Diagram Generator Blueprint: `scripts/generate_hla_template.py`
 Generates a complete 2-page Draw.io diagram file (`.drawio`). Uses dynamic relative path discovery to resolve `./resources/standard_icons_tab.xml` without any machine-specific dependencies. 
@@ -344,9 +393,14 @@ Before delivering any `.drawio` diagram to project stakeholders, verify:
 - [ ] **Callback Completeness:** `orch-*-callback` receives external webhook via Top Corridor (Y < 120px) and calls `core-*`.
 - [ ] **Step Sequence Labels:** Edges contain step numbers and HTTP verbs/paths: `1 - POST /v1/... (NEW)`.
 - [ ] **HTML Safety:** All multiline image icons and cylinders have `html=1;whiteSpace=wrap;` in their style.
-- [ ] **Arc Jumps:** All crossing lines declare `jumpStyle=arc;jumpSize=6;`.
+- [ ] **Arc Jumps:** All crossing lines declare `jumpStyle=arc;jumpSize=7;` with `rounded=1;labelBackgroundColor=#FFFFFF;` base style.
+- [ ] **XML Integrity:** Every `<mxCell>` sets `value`, every `<mxGeometry>` sets `as="geometry"`, every `<mxPoint as="offset">` sets numeric `x`/`y`, no `;;` in styles, and `<br>` only with `html=1;`.
+- [ ] **Canvas Fit:** `pageWidth`, `pageHeight`, `dx`, and `dy` enclose all shapes and labels with clean outer padding; swimlanes share a uniform bottom edge.
+- [ ] **Notes Band & Z-Order:** `note_*` cards sit in the bottom `NOTES & DESIGN GUARDRAILS` band; the footer band cell precedes all note cells in `<root>`.
+- [ ] **Edge Labels on Edges:** `Sync`/`Async` labels are stored in the parent edge's `value`, not detached child vertices; offsets satisfy `|y|` in `[-8, 10]` and `x` in `[-0.35, 0.35]`.
 - [ ] **Arrowheads Touch:** Every edge uses `jettySize=0`; fixed-port edges carry `entryPerimeter=0` + ~4px entry nudge; rendered tips touch target bodies (`ARROW-TIP gap` = 0).
 - [ ] **No Stacked Wires:** Parallel hops run in distinct channels ≥14px apart (`STACKED wires` = 0).
 - [ ] **Kafka Topics:** Topic names match standard convention with animated dashed lines.
 - [ ] **Automated QA Passed:** Ran `python3 scripts/qa_verify_hla.py <file>.drawio --strict` and received `STATUS: PASSED (0 errors)`.
 - [ ] **Render Overlap Gate Passed:** Ran `python3 scripts/audit_overlap_render.py <file>.drawio` and received `COLLISIONS: 0` (exit 0) on every editable page.
+- [ ] **Pure-Python XML Audit Passed:** All 10 checks in §10 return `0` violations (missing `value`, missing `as="geometry"`, offset `x`, `;;`, literal `&lt;br&gt;`, detached labels, out-of-bounds, component/edge overlaps, label collisions, palette/Sync-Async conformance).

@@ -75,13 +75,20 @@ Real-world human architects annotate connections with detailed sequence numbers 
    * **External Connection:** `strokeColor=#EF7D30;strokeWidth=2;` (Sync: solid, Async: dashed)
    * **Kafka Event Bus Connection:** `strokeColor=#FF6A00;strokeWidth=2;dashed=1;flowAnimation=1;`
 4. **Wire-Crossing Arc Jumps:**
-   * Every edge must declare `jumpStyle=arc;jumpSize=6;` so Draw.io renders an arched bridge whenever lines cross.
+   * Every edge must use the connection base style `strokeWidth=2;endArrow=classic;jumpStyle=arc;jumpSize=7;rounded=1;labelBackgroundColor=#FFFFFF;` so Draw.io renders an arched bridge whenever lines cross. Parallel hops sharing a corridor must occupy distinct tracks (`±12px` offsets, >=14px apart).
 5. **Result File Naming Standard:**
    * Always save output diagrams as `.drawio` (without `.xml` extension).
    * Always write directly to the repository root outside the `drawio-hla-architect/` directory.
 
 ---
 
+
+### 2.3.1. XML Integrity, Canvas & Edge Label Standards
+* **Always set `value` on every `<mxCell>`** (`value=""` when empty); **always set `as="geometry"` on every `<mxGeometry>`** (including edges); **always give `<mxPoint as="offset">` numeric `x` and `y`**; clean duplicate `;;` in styles; use `<br>` only with `html=1;` and never leave double-escaped `&lt;br&gt;`.
+* **Canvas & lanes:** align swimlanes/containers to a uniform bottom edge, move `note_*` cards into a dedicated bottom `NOTES & DESIGN GUARDRAILS` band, insert the footer band cell **before** all note cells in `<root>`, and resize `pageWidth`/`pageHeight`/`dx`/`dy` to fit every shape and label with clean padding.
+* **Edge labels on edges:** store `Sync`/`Async` labels in the parent edge's `value`, never detached child vertices; clamp offsets to `|y|` in `[-8, 10]` and relative `x` in `[-0.35, 0.35]`; resolve label-vs-component and label-vs-label overlaps greedily.
+* **Cylinder captions:** set `verticalLabelPosition=bottom;verticalAlign=top;labelPosition=center;align=center;` so captions never overlap the cylinder graphic.
+* **Pure-Python XML audit:** before finishing, verify all 10 checks in `SKILL.md` §10 return `0` violations.
 
 ### 2.4. Real-World Architectural Annotations
 

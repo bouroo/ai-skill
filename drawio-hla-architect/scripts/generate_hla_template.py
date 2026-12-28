@@ -296,8 +296,8 @@ class HLADiagramBuilder:
         return f"""  <diagram name="HLA Overview" id="HLA_Overview">
     <mxGraphModel dx="3000" dy="1800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="{self.page_width}" pageHeight="{self.page_height}" math="0" shadow="0">
       <root>
-        <mxCell id="0" />
-        <mxCell id="1" parent="0" />
+        <mxCell id="0" value="" />
+        <mxCell id="1" parent="0" value="" />
 {cells_xml}
       </root>
     </mxGraphModel>
