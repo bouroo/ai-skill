@@ -15,6 +15,7 @@ Audits .drawio diagram files against enterprise architectural invariants:
 7. Edge Routing Quality (Orthogonal routing, Arc Jumps jumpStyle=arc;jumpSize=7;)
 8. Edge Labeling Standards (Step sequence numbers, HTTP verbs, paths, lifecycle tags)
 9. Kafka Event Bus & Topic Standards (<system>.<domain>.<event>.<ENV>, dashed=1;flowAnimation=1;)
+10. Pure-Python XML Integrity (value, as="geometry", offset x/y, ;;, literal <br>, detached Sync/Async labels, canvas bounds)
 """
 
 import sys
@@ -47,6 +48,106 @@ def clean_text(val):
     clean = clean.replace('&nbsp;', ' ').replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>')
     return re.sub(r'\s+', ' ', clean).strip()
 
+def _xml_integrity_issues(diagram):
+    """Pure-Python XML audit for one diagram page (SKILL.md §10 checks 1-7).
+
+    Returns a list of human-readable issue strings.
+    """
+    issues = []
+    cells = diagram.findall(".//mxCell")
+    cell_by_id = {c.get("id"): c for c in cells}
+
+    # 1. Every <mxCell> sets value (value="" when empty)
+    for c in cells:
+        if c.get("value") is None:
+            issues.append(f"[{c.get('id')}] <mxCell> missing value attribute")
+
+    # 2. Every <mxGeometry> sets as="geometry"
+    for g in diagram.findall(".//mxGeometry"):
+        if g.get("as") != "geometry":
+            issues.append("an <mxGeometry> is missing as=\"geometry\"")
+
+    # 3. Every <mxPoint as="offset"> has numeric x and y
+    for p in diagram.findall(".//mxPoint"):
+        if p.get("as") == "offset":
+            for axis in ("x", "y"):
+                v = p.get(axis)
+                try:
+                    float(v)
+                except (TypeError, ValueError):
+                    issues.append(f"<mxPoint as=\"offset\"> missing numeric {axis}")
+
+    # 4. No ;; in style attributes; 5. <br> / &lt;br&gt; only with html=1
+    for c in cells:
+        style = c.get("style") or ""
+        if ";;" in style:
+            issues.append(f"[{c.get('id')}] style contains duplicate ';;'")
+        val = c.get("value") or ""
+        has_br = ("<br>" in val or "&lt;br&gt;" in val or "\n" in val)
+        if has_br and "html=1" not in style:
+            issues.append(f"[{c.get('id')}] multiline value (<br>/&lt;br&gt;) without html=1 in style")
+        if "&amp;lt;br&amp;gt;" in val:
+            issues.append(f"[{c.get('id')}] double-escaped &amp;lt;br&amp;gt; in value")
+
+    # 6. No detached child vertex Sync/Async labels (edgeLabel parent must be an edge)
+    for c in cells:
+        if c.get("vertex") != "1":
+            continue
+        parent_id = c.get("parent")
+        if parent_id in (None, "0"):
+            continue
+        parent = cell_by_id.get(parent_id)
+        style = c.get("style") or ""
+        # edgeLabel parented to "1" is detached (should live on an edge); a plain
+        # vertex whose value is Sync/Async is only flagged when it is edgeLabel-styled
+        val = clean_text(c.get("value", ""))
+        is_edge_label = "edgeLabel" in style
+        is_sync_like = val.lower() in ("sync", "async", "aync")
+        detached_edge_label = is_edge_label and (parent is None or parent.get("edge") != "1")
+        detached_sync_label = is_sync_like and parent is None
+        if detached_edge_label or detached_sync_label:
+            issues.append(f"[{c.get('id')}] detached Sync/Async label (parent '{parent_id}' is not an edge)")
+
+    # 7. Shapes must fit inside pageWidth x pageHeight (absolute parent-chain coordinates)
+    gmodel = diagram.find("mxGraphModel")
+    if gmodel is not None:
+        try:
+            pw = float(gmodel.get("pageWidth") or 0)
+            ph = float(gmodel.get("pageHeight") or 0)
+        except ValueError:
+            pw = ph = 0
+        if pw > 0 and ph > 0:
+            for c in cells:
+                if c.get("vertex") != "1":
+                    continue
+                g = c.find("mxGeometry")
+                if g is None or g.get("width") is None or g.get("height") is None:
+                    continue
+                try:
+                    w = float(g.get("width") or 0); h = float(g.get("height") or 0)
+                except ValueError:
+                    continue
+                if w <= 0 or h <= 0:
+                    continue
+                x = y = 0.0; cur = c; guard = 0
+                while cur is not None and guard < 64:
+                    cg = cur.find("mxGeometry")
+                    if cg is not None:
+                        try:
+                            x += float(cg.get("x", 0) or 0)
+                            y += float(cg.get("y", 0) or 0)
+                        except ValueError:
+                            pass
+                    pid = cur.get("parent")
+                    if pid in (None, "0", "1"):
+                        break
+                    cur = cell_by_id.get(pid); guard += 1
+                if x < -0.5 or y < -0.5 or x + w > pw + 0.5 or y + h > ph + 0.5:
+                    issues.append(
+                        f"[{c.get('id')}] out of bounds ({x:.0f},{y:.0f},{w:.0f}x{h:.0f}) vs page {pw:.0f}x{ph:.0f}"
+                    )
+    return issues
+
 def run_qa_audit(file_path, strict=False):
     print("\n" + "=" * 70)
     print(f"🏛️  ENTERPRISE HLA QUALITY AUDITOR: {os.path.basename(file_path)}")
@@ -67,6 +168,22 @@ def run_qa_audit(file_path, strict=False):
     print(f"📄 Document File Format: <{root.tag}> with {len(diagrams)} diagram page(s)")
 
     scores = {"passed": 0, "warnings": 0, "errors": 0}
+
+    # Rule 10: Pure-Python XML Integrity Audit across every diagram page
+    xml_issues = []
+    for d in diagrams:
+        dname = d.get("name", d.get("id", "?"))
+        for issue in _xml_integrity_issues(d):
+            xml_issues.append(f"[{dname}] {issue}")
+    print("\n--- 🔎 Rule 10: Pure-Python XML Integrity Audit (all pages) ---")
+    if xml_issues:
+        print(f"  ❌ [Rule 10 - XML Integrity]: Detected {len(xml_issues)} structural issue(s):")
+        for xi in xml_issues[:20]:
+            print(f"     - {xi}")
+        scores["errors"] += len(xml_issues)
+    else:
+        print(f"  ✅ [Rule 10 - XML Integrity]: All {len(diagrams)} page(s) pass value/as=\"geometry\"/offset/;;/br/label/bounds checks.")
+        scores["passed"] += 1
 
     # 1. Multi-Page & Standard Tab Audit
     std_tab_found = False
